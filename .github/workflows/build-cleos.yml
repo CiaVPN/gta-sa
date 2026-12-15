@@ -1,0 +1,43 @@
+name: Build GTA SA Android CLEO scripts
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - ".github/workflows/build-cleos.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Sanny Builder 4.2.0
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/sannybuilder/dev/releases/download/v4.2.0/SannyBuilder-v4.2.0.zip" -OutFile "$env:RUNNER_TEMP\sanny.zip"
+          Expand-Archive "$env:RUNNER_TEMP\sanny.zip" "$env:RUNNER_TEMP\sanny" -Force
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\sanny" -Filter sanny.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "sanny.exe was not found in the official archive" }
+          "SANNY_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile CLEO Android scripts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & "$env:SANNY_EXE" --mode sa_mobile --compile "$PWD\src\Weapon_Pack.txt" "$PWD\dist\Weapon_Pack.csi"
+          if ($LASTEXITCODE -ne 0) { throw "Weapon_Pack compilation failed" }
+          & "$env:SANNY_EXE" --mode sa_mobile --compile "$PWD\src\Spawn_Rhino_Tank.txt" "$PWD\dist\Spawn_Rhino_Tank.csi"
+          if ($LASTEXITCODE -ne 0) { throw "Spawn_Rhino_Tank compilation failed" }
+          if ((Get-Item dist\Weapon_Pack.csi).Length -lt 16) { throw "Weapon_Pack.csi is missing or too small" }
+          if ((Get-Item dist\Spawn_Rhino_Tank.csi).Length -lt 16) { throw "Spawn_Rhino_Tank.csi is missing or too small" }
+
+      - name: Upload compiled scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA-SA-Android-CLEO-CSI
+          path: dist/*.csi
+          if-no-files-found: error
+          retention-days: 30
