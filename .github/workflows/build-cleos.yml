@@ -26,15 +26,45 @@ jobs:
       - name: Compile CLEO Android scripts
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          & "$env:SANNY_EXE" --mode sa_mobile --compile "$PWD\src\Weapon_Pack.txt" "$PWD\dist\Weapon_Pack.csi"
-          if ($LASTEXITCODE -ne 0) { throw "Weapon_Pack compilation failed" }
-          & "$env:SANNY_EXE" --mode sa_mobile --compile "$PWD\src\Spawn_Rhino_Tank.txt" "$PWD\dist\Spawn_Rhino_Tank.csi"
-          if ($LASTEXITCODE -ne 0) { throw "Spawn_Rhino_Tank compilation failed" }
+          New-Item -ItemType Directory -Force dist, diagnostics | Out-Null
+          $ErrorActionPreference = "Continue"
+
+          & "$env:SANNY_EXE" --no-splash --game sa_mobile --compile "$PWD\src\Weapon_Pack.txt" "$PWD\dist\Weapon_Pack.csi"
+          $weaponExit = $LASTEXITCODE
+
+          $logs = Get-ChildItem -Path $PWD, (Split-Path "$env:SANNY_EXE") -Filter compile.log -Recurse -ErrorAction SilentlyContinue
+          foreach ($log in $logs) {
+            Write-Host "===== $($log.FullName) ====="
+            Get-Content $log.FullName
+            Copy-Item $log.FullName "diagnostics/compile-$([IO.Path]::GetFileName((Split-Path $log.DirectoryName -Leaf))).log" -Force
+          }
+          if ($weaponExit -ne 0) { throw "Weapon_Pack compilation failed (exit $weaponExit). See compile.log above." }
+
+          & "$env:SANNY_EXE" --no-splash --game sa_mobile --compile "$PWD\src\Spawn_Rhino_Tank.txt" "$PWD\dist\Spawn_Rhino_Tank.csi"
+          $tankExit = $LASTEXITCODE
+
+          $logs = Get-ChildItem -Path $PWD, (Split-Path "$env:SANNY_EXE") -Filter compile.log -Recurse -ErrorAction SilentlyContinue
+          foreach ($log in $logs) {
+            Write-Host "===== $($log.FullName) ====="
+            Get-Content $log.FullName
+            Copy-Item $log.FullName "diagnostics/compile-$([IO.Path]::GetFileName((Split-Path $log.DirectoryName -Leaf))).log" -Force
+          }
+          if ($tankExit -ne 0) { throw "Spawn_Rhino_Tank compilation failed (exit $tankExit). See compile.log above." }
+
           if ((Get-Item dist\Weapon_Pack.csi).Length -lt 16) { throw "Weapon_Pack.csi is missing or too small" }
           if ((Get-Item dist\Spawn_Rhino_Tank.csi).Length -lt 16) { throw "Spawn_Rhino_Tank.csi is missing or too small" }
 
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA-SA-CLEO-build-diagnostics
+          path: diagnostics/**
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload compiled scripts
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: GTA-SA-Android-CLEO-CSI
