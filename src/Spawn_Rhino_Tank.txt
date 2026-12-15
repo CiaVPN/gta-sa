@@ -1,0 +1,24 @@
+{$CLEO .csi}
+thread 'RHINOSP'
+wait 0
+
+// Spawn the original GTA SA Rhino (model 432) in front of the player.
+if
+    Player.Defined($PLAYER_CHAR)
+then
+    Model.Load(432)
+    038B: load_requested_models
+
+    :RHINO_WAIT
+    wait 0
+    if
+        Model.Available(432)
+    jf @RHINO_WAIT
+
+    04C4: create_coordinate 0@ 1@ 2@ from_actor $PLAYER_ACTOR offset 0.0 5.0 0.0
+    3@ = Car.Create(432, 0@, 1@, 2@)
+    Car.Angle(3@) = Actor.Angle($PLAYER_ACTOR)
+    Model.Destroy(432)
+end
+
+0A93: end_custom_thread
