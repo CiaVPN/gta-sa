@@ -31,28 +31,37 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force dist, diagnostics | Out-Null
-          foreach ($name in @("Weapon_Pack", "Spawn_Rhino_Tank")) {
-            $inputFile = Join-Path $PWD "src\$name.txt"
-            $outputFile = Join-Path $PWD "dist\$name.csi"
-            Remove-Item $outputFile -ErrorAction SilentlyContinue
-            Remove-Item (Join-Path $env:SANNY_DIR "compile.log") -ErrorAction SilentlyContinue
+          Push-Location $env:SANNY_DIR
+          try {
+            foreach ($name in @("Weapon_Pack", "Spawn_Rhino_Tank")) {
+              $inputFile = Join-Path $env:GITHUB_WORKSPACE "src\$name.txt"
+              $outputFile = Join-Path $env:GITHUB_WORKSPACE "dist\$name.csi"
+              $log = Join-Path $env:SANNY_DIR "compile.log"
+              Remove-Item $outputFile -ErrorAction SilentlyContinue
+              Remove-Item $log -ErrorAction SilentlyContinue
 
-            # Sanny Builder's CLI reports compiler errors in compile.log.
-            & $env:SANNY_EXE --no-splash --game sa_mobile --compile $inputFile $outputFile
+              Write-Host "Compiling $inputFile"
+              & $env:SANNY_EXE --no-splash --game sa_mobile --compile $inputFile $outputFile
+              $cliExit = $LASTEXITCODE
+              Write-Host "Sanny Builder exit code: $cliExit"
 
-            $log = Join-Path $env:SANNY_DIR "compile.log"
-            if (Test-Path $log) {
-              Copy-Item $log (Join-Path $PWD "diagnostics\$name-compile.log") -Force
-              Get-Content $log
-              throw "$name compiler reported errors. See diagnostics artifact."
+              if (Test-Path $log) {
+                Copy-Item $log (Join-Path $env:GITHUB_WORKSPACE "diagnostics\$name-compile.log") -Force
+                Get-Content $log
+                throw "$name compiler reported errors. See diagnostics artifact."
+              }
+              if (-not (Test-Path $outputFile)) {
+                Get-ChildItem -Force | Format-Table Name,Length
+                throw "$name output was not generated. No compile.log found in Sanny Builder directory."
+              }
+              if ((Get-Item $outputFile).Length -lt 8) {
+                throw "$name output is unexpectedly small."
+              }
+              Write-Host "Compiled $name ($((Get-Item $outputFile).Length) bytes)"
             }
-            if (-not (Test-Path $outputFile)) {
-              throw "$name output was not generated. No compile.log was found; inspect Sanny CLI invocation."
-            }
-            if ((Get-Item $outputFile).Length -lt 8) {
-              throw "$name output is unexpectedly small."
-            }
-            Write-Host "Compiled $name ($((Get-Item $outputFile).Length) bytes)"
+          }
+          finally {
+            Pop-Location
           }
 
       - name: Upload diagnostics
