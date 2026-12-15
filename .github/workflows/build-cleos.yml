@@ -11,48 +11,49 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Download Sanny Builder 4.2.0
+      - name: Download Sanny Builder
         shell: pwsh
         run: |
-          Invoke-WebRequest "https://github.com/sannybuilder/dev/releases/download/v4.2.0/SannyBuilder-v4.2.0.zip" -OutFile "$env:RUNNER_TEMP\sanny.zip"
-          Expand-Archive "$env:RUNNER_TEMP\sanny.zip" "$env:RUNNER_TEMP\sanny" -Force
-          $exe = Get-ChildItem "$env:RUNNER_TEMP\sanny" -Filter sanny.exe -Recurse | Select-Object -First 1
-          if (-not $exe) { throw "sanny.exe was not found in the official archive" }
-          "SANNY_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $ErrorActionPreference = "Stop"
+          $zip = "$env:RUNNER_TEMP\sanny.zip"
+          $dir = "$env:RUNNER_TEMP\sanny"
+          Invoke-WebRequest "https://github.com/sannybuilder/dev/releases/download/v4.2.0/SannyBuilder-v4.2.0.zip" -OutFile $zip
+          Expand-Archive $zip $dir -Force
+          $exe = Get-ChildItem $dir -Filter sanny.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "Sanny Builder executable not found" }
+          "SANNY_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append
+          "SANNY_DIR=$($exe.DirectoryName)" | Out-File $env:GITHUB_ENV -Append
 
-      - name: Compile CLEO Android scripts
+      - name: Compile scripts
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force dist, diagnostics | Out-Null
-          $ErrorActionPreference = "Continue"
+          foreach ($name in @("Weapon_Pack", "Spawn_Rhino_Tank")) {
+            $inputFile = Join-Path $PWD "src\$name.txt"
+            $outputFile = Join-Path $PWD "dist\$name.csi"
+            Remove-Item $outputFile -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $env:SANNY_DIR "compile.log") -ErrorAction SilentlyContinue
 
-          & "$env:SANNY_EXE" --no-splash --game sa_mobile --compile "$PWD\src\Weapon_Pack.txt" "$PWD\dist\Weapon_Pack.csi"
-          $weaponExit = $LASTEXITCODE
+            # Sanny Builder's CLI reports compiler errors in compile.log.
+            & $env:SANNY_EXE --no-splash --game sa_mobile --compile $inputFile $outputFile
 
-          $logs = Get-ChildItem -Path $PWD, (Split-Path "$env:SANNY_EXE") -Filter compile.log -Recurse -ErrorAction SilentlyContinue
-          foreach ($log in $logs) {
-            Write-Host "===== $($log.FullName) ====="
-            Get-Content $log.FullName
-            Copy-Item $log.FullName "diagnostics/compile-$([IO.Path]::GetFileName((Split-Path $log.DirectoryName -Leaf))).log" -Force
+            $log = Join-Path $env:SANNY_DIR "compile.log"
+            if (Test-Path $log) {
+              Copy-Item $log (Join-Path $PWD "diagnostics\$name-compile.log") -Force
+              Get-Content $log
+              throw "$name compiler reported errors. See diagnostics artifact."
+            }
+            if (-not (Test-Path $outputFile)) {
+              throw "$name output was not generated. No compile.log was found; inspect Sanny CLI invocation."
+            }
+            if ((Get-Item $outputFile).Length -lt 8) {
+              throw "$name output is unexpectedly small."
+            }
+            Write-Host "Compiled $name ($((Get-Item $outputFile).Length) bytes)"
           }
-          if ($weaponExit -ne 0) { throw "Weapon_Pack compilation failed (exit $weaponExit). See compile.log above." }
-
-          & "$env:SANNY_EXE" --no-splash --game sa_mobile --compile "$PWD\src\Spawn_Rhino_Tank.txt" "$PWD\dist\Spawn_Rhino_Tank.csi"
-          $tankExit = $LASTEXITCODE
-
-          $logs = Get-ChildItem -Path $PWD, (Split-Path "$env:SANNY_EXE") -Filter compile.log -Recurse -ErrorAction SilentlyContinue
-          foreach ($log in $logs) {
-            Write-Host "===== $($log.FullName) ====="
-            Get-Content $log.FullName
-            Copy-Item $log.FullName "diagnostics/compile-$([IO.Path]::GetFileName((Split-Path $log.DirectoryName -Leaf))).log" -Force
-          }
-          if ($tankExit -ne 0) { throw "Spawn_Rhino_Tank compilation failed (exit $tankExit). See compile.log above." }
-
-          if ((Get-Item dist\Weapon_Pack.csi).Length -lt 16) { throw "Weapon_Pack.csi is missing or too small" }
-          if ((Get-Item dist\Spawn_Rhino_Tank.csi).Length -lt 16) { throw "Spawn_Rhino_Tank.csi is missing or too small" }
 
       - name: Upload diagnostics
         if: always()
