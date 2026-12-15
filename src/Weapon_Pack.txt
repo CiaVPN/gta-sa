@@ -1,0 +1,14 @@
+{$CLEO .csi}
+thread 'WPACK'
+wait 0
+
+// One weapon from each weapon slot; uses only default GTA SA weapons.
+01B2: give_actor $PLAYER_ACTOR weapon 24 ammo 9999 // Desert Eagle
+01B2: give_actor $PLAYER_ACTOR weapon 27 ammo 9999 // Combat Shotgun
+01B2: give_actor $PLAYER_ACTOR weapon 29 ammo 9999 // MP5
+01B2: give_actor $PLAYER_ACTOR weapon 31 ammo 9999 // M4
+01B2: give_actor $PLAYER_ACTOR weapon 34 ammo 9999 // Sniper Rifle
+01B2: give_actor $PLAYER_ACTOR weapon 38 ammo 9999 // Minigun
+01B2: give_actor $PLAYER_ACTOR weapon 39 ammo 9999 // Satchel Charges
+
+0A93: end_custom_thread
